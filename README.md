@@ -8,7 +8,7 @@
 
 Архивы версий до переименования опубликованы под именем Piano.
 
-**Windows 10/11 x64.** Распакуйте весь ZIP и запустите `Keyfable.exe` из папки Keyfable. Оставьте библиотеки DLL и вложенные папки рядом с программой. Установка Qt и FFmpeg не требуется. Приложение без цифровой подписи. Для редакций Windows N необходим пакет мультимедийных компонентов.
+**Windows 10/11 x64.** Скачайте и запустите `Keyfable-Windows-x64-Setup.exe`. Установщик добавит Keyfable в меню «Пуск» и в список установленных приложений Windows. Для запуска без установки распакуйте весь `Keyfable-Windows-x64.zip` и откройте `Keyfable.exe` из папки Keyfable. Qt и FFmpeg входят в оба пакета. Установщик и приложение распространяются без цифровой подписи. Для редакций Windows N необходим пакет мультимедийных компонентов.
 
 **Arch Linux / Omarchy x86-64.** Распакуйте архив и запустите `./Keyfable/keyfable`. Сборка использует системные библиотеки Qt 6.12 (Base, Declarative, Multimedia, SVG и Wayland) и FFmpeg. Для других дистрибутивов используйте сборку из исходников.
 
@@ -65,13 +65,15 @@
 
 В окружении Qt 6.12 с компилятором x64 выполните `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release`, затем `cmake --build build --target keyfable`. Для упаковки скопируйте Keyfable.exe в папку dist и выполните `windeployqt --release --qmldir src dist/Keyfable.exe`. Для записи MP4 поместите FFmpeg с libx264 и AAC в `dist/tools/ffmpeg.exe`. В опубликованном архиве также есть шрифты Liberation Sans и лицензии компонентов.
 
-Для проверяемого portable-релиза откройте **x64 Native Tools Command Prompt for Visual Studio** с CMake и Ninja, перейдите в корень репозитория и запустите PowerShell-скрипт:
+Для сборки установщика и ZIP установите Inno Setup 6.3 или новее. Войдите в учётную запись Windows без установленного Keyfable, откройте **x64 Native Tools Command Prompt for Visual Studio** с CMake и Ninja, перейдите в корень репозитория и запустите PowerShell-скрипт:
 
 ```powershell
 powershell -NoProfile -File .\bin\release-windows.ps1 -QtRoot C:\Qt\6.12.1\msvc2022_64 -FfmpegDir C:\deps\ffmpeg\bin -FontsDir C:\deps\liberation -NoticesDir C:\deps\licenses
 ```
 
-Укажите реальные пути к Qt 6.12 MSVC x64, самостоятельным x64 `ffmpeg.exe` и `ffprobe.exe` (с libx264 и AAC), шрифтам LiberationSans-Regular.ttf и LiberationSans-Bold.ttf и лицензиям/уведомлениям распространяемых сторонних компонентов. Скрипт собирает приложение и тесты, проверяет запись WAV/MP4 и импорт MIDI, упаковывает Qt/QML-зависимости, распаковывает ZIP и запускает приложение со списком уроков без Qt и FFmpeg из PATH. Результат — `build/windows-release/Keyfable-Windows-x64.zip` и SHA256SUMS. Тесты Hyprland на Windows неприменимы; реальное воспроизведение через аудиоустройство и проверка на чистой Windows 10/11 остаются отдельными ручными проверками.
+Укажите реальные пути к Qt 6.12 MSVC x64, самостоятельным x64 `ffmpeg.exe` и `ffprobe.exe` (с libx264 и AAC), шрифтам LiberationSans-Regular.ttf и LiberationSans-Bold.ttf и лицензиям/уведомлениям распространяемых сторонних компонентов. Если Inno Setup установлен не в стандартную папку, укажите путь к `ISCC.exe` через `-InnoCompiler`.
+
+Скрипт проверяет запись WAV/MP4 и импорт MIDI, запускает приложение из ZIP и после установки без Qt и FFmpeg из PATH, проверяет ярлык в меню «Пуск» и удаление. Готовые `Keyfable-Windows-x64-Setup.exe`, `Keyfable-Windows-x64.zip` и `SHA256SUMS` появятся в `build/windows-release/`. Реальное воспроизведение через аудиоустройство проверяется отдельно.
 
 ## Сборка для Linux
 

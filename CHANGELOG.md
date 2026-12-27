@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.4
+
+- Windows 10/11 x64 now has a setup wizard that installs Keyfable for your account without administrator rights. It adds a Start menu shortcut and lets you uninstall from Windows Settings.
+- The portable ZIP is still available. Both Windows downloads include Qt and FFmpeg.
+
 ## 1.4.3
 
 - The GitHub repository is now `kayze9170-dot/keyfable`. The README links to releases at the new address.

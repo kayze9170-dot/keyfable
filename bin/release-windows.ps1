@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)][string]$QtRoot,
     [Parameter(Mandatory = $true)][string]$FfmpegDir,
     [Parameter(Mandatory = $true)][string]$FontsDir,
-    [Parameter(Mandatory = $true)][string]$NoticesDir
+    [Parameter(Mandatory = $true)][string]$NoticesDir,
+    [string]$InnoCompiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,8 +33,46 @@ function Assert-X64Exe {
     }
 }
 
+function Test-Launch {
+    param([string]$Directory, [string]$Screenshot)
+    $exe = Join-Path $Directory 'Keyfable.exe'
+    Assert-X64Exe $exe
+    Invoke-Checked (Join-Path $Directory 'tools/ffmpeg.exe') @('-version')
+    $env:OMARCHY_LOOK_SCREENSHOT = $Screenshot
+    $process = Start-Process -FilePath $exe -WorkingDirectory $Directory -PassThru
+    try {
+        if (!$process.WaitForExit(30000)) {
+            $process.Kill()
+            throw "Keyfable did not exit after the screenshot smoke test: $Directory"
+        }
+        if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $Screenshot -PathType Leaf) -or
+                (Get-Item -LiteralPath $Screenshot).Length -eq 0) {
+            throw "Keyfable failed its launch and lesson-library smoke test: $Directory"
+        }
+    } finally {
+        $process.Dispose()
+    }
+}
+
+function Invoke-Installer {
+    param([string]$Exe, [string[]]$Arguments, [string]$Log)
+    $process = Start-Process -FilePath $Exe -ArgumentList ($Arguments + "/LOG=`"$Log`"") -Wait -PassThru
+    try {
+        if ($process.ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $Log) { Get-Content -LiteralPath $Log -Tail 40 | Write-Host }
+            throw "$Exe exited with code $($process.ExitCode)"
+        }
+    } finally {
+        $process.Dispose()
+    }
+}
+
 if ($env:OS -ne 'Windows_NT') { throw 'Run this script on Windows.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$InnoCompiler = (Resolve-Path -LiteralPath $InnoCompiler).Path
+$versionMatch = Select-String -LiteralPath (Join-Path $root 'src/main.cpp') -Pattern 'setApplicationVersion\("(\d+\.\d+\.\d+)"\)'
+if (!$versionMatch) { throw 'Cannot find the application version in src/main.cpp.' }
+$version = $versionMatch.Matches[0].Groups[1].Value
 $QtRoot = (Resolve-Path $QtRoot).Path
 $FfmpegDir = (Resolve-Path $FfmpegDir).Path
 $FontsDir = (Resolve-Path $FontsDir).Path
@@ -101,34 +140,53 @@ try {
     $unpacked = Join-Path $work 'unpacked'
     Expand-Archive -LiteralPath $candidate -DestinationPath $unpacked
     $portable = Join-Path $unpacked 'Keyfable'
-    $portableExe = Join-Path $portable 'Keyfable.exe'
-    Assert-X64Exe $portableExe
+    $setupName = 'Keyfable-Windows-x64-Setup'
+    $setup = Join-Path $work "$setupName.exe"
+    Invoke-Checked $InnoCompiler @("/DAppVersion=$version", "/DPackageDir=$stage", "/O$work",
+        "/F$setupName", (Join-Path $root 'share/keyfable.iss'))
 
     # Do not use the development Qt or FFmpeg on PATH during the portable check.
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     foreach ($name in $qtOverrides) {
         [Environment]::SetEnvironmentVariable($name, $null, 'Process')
     }
-    Invoke-Checked (Join-Path $portable 'tools/ffmpeg.exe') @('-version')
     $env:QT_QPA_PLATFORM = 'windows'
-    $env:OMARCHY_LOOK_SCREENSHOT = Join-Path $work 'smoke.png'
     $env:OMARCHY_LOOK_KEYS = 'F3'
-    $process = Start-Process -FilePath $portableExe -WorkingDirectory $portable -PassThru
-    if (!$process.WaitForExit(30000)) {
-        $process.Kill()
-        throw 'Portable Keyfable did not exit after the screenshot smoke test.'
+    Test-Launch $portable (Join-Path $work 'portable-smoke.png')
+
+    $installed = Join-Path $work 'Installed Keyfable'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Keyfable.lnk'
+    $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.kayze9170-dot.keyfable_is1'
+    if ((Test-Path -LiteralPath $uninstallKey) -or (Test-Path -LiteralPath $shortcut)) {
+        throw 'Use a clean Windows account for the installer smoke test; Keyfable is already registered.'
     }
-    if ($process.ExitCode -ne 0 -or !(Test-Path $env:OMARCHY_LOOK_SCREENSHOT -PathType Leaf) -or
-            (Get-Item -LiteralPath $env:OMARCHY_LOOK_SCREENSHOT).Length -eq 0) {
-        throw 'Portable Keyfable failed its launch and lesson-library smoke test.'
+    $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+    $uninstaller = Join-Path $installed 'unins000.exe'
+    try {
+        Invoke-Installer $setup ($silent + @('/SP-', "/DIR=`"$installed`"")) (Join-Path $work 'install.log')
+        if (!(Test-Path -LiteralPath $shortcut -PathType Leaf) -or !(Test-Path -LiteralPath $uninstaller -PathType Leaf) -or
+                (Get-ItemPropertyValue -LiteralPath $uninstallKey -Name DisplayVersion) -ne $version) {
+            throw 'Keyfable installation did not register its shortcut, uninstaller and version.'
+        }
+        Test-Launch $installed (Join-Path $work 'installed-smoke.png')
+    } finally {
+        if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
+            Invoke-Installer $uninstaller $silent (Join-Path $work 'uninstall.log')
+        }
+    }
+    foreach ($path in @((Join-Path $installed 'Keyfable.exe'), $shortcut, $uninstallKey)) {
+        if (Test-Path -LiteralPath $path) { throw "Uninstall left behind: $path" }
     }
 
     $zip = Join-Path $out 'Keyfable-Windows-x64.zip'
     Copy-Item $candidate -Destination $zip -Force
-    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$hash  Keyfable-Windows-x64.zip" | Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS')
-    Write-Host "Verified archive: $zip"
-    Write-Host "Smoke screenshot: $env:OMARCHY_LOOK_SCREENSHOT"
+    $publishedSetup = Join-Path $out "$setupName.exe"
+    Copy-Item $setup -Destination $publishedSetup -Force
+    Get-FileHash -LiteralPath $zip, $publishedSetup -Algorithm SHA256 | ForEach-Object {
+        "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))"
+    } | Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS')
+    Write-Host "Verified archive and installer: $zip, $publishedSetup"
+    Write-Host "Installer smoke test logs and screenshots: $work"
 } finally {
     $env:PATH = $savedPath
     $env:QT_QUICK_BACKEND = $savedBackend
